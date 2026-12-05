@@ -5,41 +5,8 @@
 	  (compiler helpers)
 	  (compiler ir))
 
-  (define-pass generate-x86-64 : L28 (x) -> * ()
+  (define-pass generate-x86-64 : L29 (x) -> * ()
     (definitions
-      (define rand->x86-64-arg
-	(lambda (rand)
-	  (cond
-	   [(string? rand) rand] ; precooked operand
-	   [(number? rand)  (format "$~s" rand)]
-	   [(register? rand)  (format "%~s" rand)]
-	   [(label? rand) (format "~a(%rip)" (label->x86-64-label rand))]
-	   [else (error who "invalid instruction argument ~s" rand)])))
-
-      (define-syntax emit
-	(syntax-rules ()
-	  [(_ opcode) (printf "    ~a\n" opcode)]
-	  [(_ opcode rand)
-	   (printf "    ~a ~a\n" opcode (rand->x86-64-arg rand))]
-	  [(_ opcode rand1 rand2)
-	   (printf "    ~a ~a, ~a\n" opcode
-		   (rand->x86-64-arg rand1)
-		   (rand->x86-64-arg rand2))]))
-
-      (define emit-label
-	(lambda (label)
-	  (if (string? label)
-              (printf "~a:\n" label)
-              (printf "~a:\n" (label->x86-64-label label)))))
-
-      (define-syntax emit-jump
-	(syntax-rules ()
-	  [(_ opcode ?target)
-	   (let ([target ?target])
-	     (if (label? target)
-		 (emit opcode (label->x86-64-label target))
-		 (emit opcode (format "*~a" (rand->x86-64-arg target)))))]))
-
       (define-syntax emit-program
 	(syntax-rules ()
 	  [(_ code code* ...)
@@ -62,60 +29,37 @@
 	     (emit 'popq 'r12)
 	     (emit 'popq 'rbp)
 	     (emit 'popq 'rbx)
-	     (emit 'ret))]))
-
-      ;;Converts an operator to instruction
-      (define op->inst
-	(lambda (op)
-	  (case op
-	    [(+) 'addq]
-	    [(-) 'subq]
-	    [(*) 'imulq]
-	    [(logand) 'andq]
-	    [(logor) 'orq]
-	    [(sra) 'sarq]
-	    [(=) 'je]
-	    [(<) 'jl]
-	    [(<=) 'jle]
-	    [(>) 'jg]
-	    [(>=) 'jge]
-	    [else (error who "unexpected binop ~s" op)])))
-
-    ;;; Takes assembly instruction and returns the opposite of it
-      (define inst->inst^
-	(lambda (inst)
-	  (case inst
-	    [(je) 'jne]
-	    [(jl) 'jge]
-	    [(jle) 'jg]
-	    [(jg) 'jle]
-	    [(jge) 'jl]
-	    )))
-      )
-    (Location : Location (x) -> * (str)
-	  [(disp ,r ,i) (format "~s(%~s)" i r)]
-	  [else x])
-
-    ;; TODO: implement disp as r7rs records, so that we don't need the superfluous Triv functions.
-    (emit-statement : Statement (x) -> * ()
-		    [,l (emit-label l)]
-		    [(set! ,loc (,binop ,triv1 ,triv2))
-		     (emit (op->inst binop) triv2 (Location loc))]
-		    [(set! ,loc ,l)
-		     (emit 'leaq l (Location loc))]
-		    [(set! ,loc ,triv)
-		     (emit 'movq triv (Location loc))]
-		    [(if (,relop ,triv1 ,triv2) (jump ,triv))
-		     (emit 'cmpq triv2 triv1)
-		     (emit-jump (op->inst relop) triv)]
-		    [(if (not (,relop ,triv1 ,triv2)) (jump ,triv))
-		     (emit 'cmpq triv2 triv1)
-		     (emit-jump (inst->inst^ (op->inst relop)) triv)]
-		    [(jump ,triv) (emit-jump 'jmp triv)]
-		    [else (error who "~s is not generated!" x)])
-
+	     (emit 'ret))])))
+    (Memory : Memory (x) -> * (str)
+	    [(disp ,r ,n) (format "~s(%~s)" n r)]
+	    [(index ,r1 ,r2) (format "(%~s,%~s)" r1 r2)]
+	    [(rip ,l) (format "~a(%rip)" (label->x86-64-label l))])
+    (Operand : Operand (x) -> * (rand)
+	     [,mem (Memory mem)]
+	     [else x])
+    (RegMem : RegMem (x) -> * (rand)
+	    [,mem (Memory mem)]
+	    [else x])
+    (MoveSource : MoveSource (x) -> * (rand)
+		[,mem (Memory mem)]
+		[else x])
+    (JumpTarget : JumpTarget (x) -> * (str)
+		[,l (label->x86-64-label l)]
+		[,r (format "*%~s" r)]
+		[,mem (format "*~a" (Memory mem))])
+    (Instruction : Instruction (x) -> * ()
+		 [,l (emit-label l)]
+		 [(movq ,msrc ,rm) (emit 'movq (MoveSource msrc) (RegMem rm))]
+		 [(leaq ,mem ,r) (emit 'leaq (Memory mem) r)]
+		 [(,binop ,opnd ,rm) (emit binop (Operand opnd) (RegMem rm))]
+		 [(imulq ,opnd ,r) (emit 'imulq (Operand opnd) r)]
+		 [(sarq ,k ,rm) (emit 'sarq k (RegMem rm))]
+		 [(cmpq ,opnd ,rm) (emit 'cmpq (Operand opnd) (RegMem rm))]
+		 [(jmp ,target) (emit 'jmp (JumpTarget target))]
+		 [(,jcc ,l) (emit jcc (label->x86-64-label l))]
+		 [(pushq ,opnd) (emit 'pushq (Operand opnd))]
+		 [(popq ,rm) (emit 'popq (RegMem rm))]
+		 [(ret) (emit 'ret)])
     (Program : Program (x) -> * ()
-	     [(code ,stmt* ...)
-	      (emit-program (for-each emit-statement stmt*))]))
-  )
-
+	     [(code ,instr* ...)
+	      (emit-program (for-each Instruction instr*))])))

@@ -10,6 +10,7 @@
 (import (compiler expose-basic-blocks))
 (import (compiler expose-frame-var))
 (import (compiler expose-memory-operands))
+(import (compiler expose-x86-64-instructions))
 (import (compiler finalize-frame-locations))
 (import (compiler finalize-locations))
 (import (compiler flatten-program))

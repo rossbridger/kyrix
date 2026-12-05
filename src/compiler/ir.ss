@@ -5,7 +5,7 @@
 	  L14 unparse-L14 L15 unparse-L15 L16 unparse-L16 L17 unparse-L17 L18
 	  unparse-L18 L19 unparse-L19 L20 unparse-L20 L21 unparse-L21 L22 unparse-L22
 	  L23 unparse-L23 L24 unparse-L24 L25 unparse-L25 L26 unparse-L26 L27
-	  unparse-L27 L28 unparse-L28 L5a unparse-L5a L6a unparse-L6a L7a unparse-L7a
+	  unparse-L27 L28 unparse-L28 L29 unparse-L29 L5a unparse-L5a L6a unparse-L6a L7a unparse-L7a
 	  L8a unparse-L8a L9a unparse-L9a L10a unparse-L10a L11a unparse-L11a L12a
 	  unparse-L12a L13a unparse-L13a)
 
@@ -600,7 +600,9 @@
     (terminals
      (- (uvar (x y z local ulocal spill))))
     (Variable (var) (- x loc))
-    (Triv (triv) (- var))
+    (Triv (triv)
+	  (- var)
+	  (+ loc))
     (Effect (e ebody)
 	    (- (set! var rhs))
 	    (+ (set! loc rhs)))
@@ -677,4 +679,50 @@
               (- (lambda () tbody)))
     (Program (prog)
              (- (letrec ([l* le*] ...) tbody))
-	     (+ (code stmt* ...)))))
+	     (+ (code stmt* ...))))
+
+  ;; x86-64 instructions (AT&T operand order: source first, destination last).
+  ;; The grammar rules out immediate destinations, non-register imulq/leaq
+  ;; destinations and out-of-range immediates; the one-memory-operand rule is
+  ;; left to the passes producing this language.
+  (define-language L29
+    (entry Program)
+    (terminals
+     (register (r))
+     (label (l))
+     (int64 (i))
+     (int32 (n))
+     (uint6 (k))
+     (x86-64-binop (binop))
+     (x86-64-jcc (jcc)))
+    (Memory (mem)
+	    (disp r n)         ; n(%r)
+	    (index r1 r2)      ; (%r1,%r2)
+	    (rip l))           ; l(%rip)
+    (RegMem (rm)
+	    r
+	    mem)
+    (Operand (opnd)
+	     n
+	     rm)
+    (MoveSource (msrc)
+		i
+		rm)
+    (JumpTarget (target)
+		l
+		rm)
+    (Instruction (instr)
+		 l
+		 (movq msrc rm)
+		 (leaq mem r)
+		 (binop opnd rm)
+		 (imulq opnd r)
+		 (sarq k rm)
+		 (cmpq opnd rm)
+		 (jmp target)
+		 (jcc l)
+		 (pushq opnd)
+		 (popq rm)
+		 (ret))
+    (Program (prog)
+	     (code instr* ...))))

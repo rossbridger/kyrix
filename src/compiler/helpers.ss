@@ -113,7 +113,7 @@
           unique-label extract-suffix extract-root label->x86-64-label unique-name
           constant? datum? procedure+primitive? value-primitive?
 	  predicate-primitive? effect-primitive? binary-op? pred-op?
-	  index->frame-var)
+	  index->frame-var uint6? x86-64-binop? x86-64-jcc? emit emit-label)
   (import (chezscheme))
 
 (define (binary-op? op)
@@ -121,6 +121,13 @@
 
 (define (pred-op? op)
   (memq op '(< <= = > >=)))
+
+;; Two-operand x86-64 ALU instructions whose destination may be memory.
+(define (x86-64-binop? op)
+  (memq op '(addq subq andq orq)))
+
+(define (x86-64-jcc? op)
+  (memq op '(je jne jl jle jg jge)))
   
 (define set?
   (lambda (ls)
@@ -233,6 +240,10 @@
          (<= (- (expt 2 63)) x (- (expt 2 63) 1)))))
 
 (define uint64?
+  (lambda (x)
+    (and (and (integer? x) (exact? x)) (<= 0 x 63))))
+
+(define uint6?
   (lambda (x)
     (and (and (integer? x) (exact? x)) (<= 0 x 63))))
 
